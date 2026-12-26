@@ -123,6 +123,11 @@ impl<'a> Parser<'a> {
 
         let ch = self.bytes[self.pos];
 
+        if ch == b'0' {
+            self.pos += 1;
+            return Ok(Arc::new(EmlNode::Zero));
+        }
+
         // "1" → One
         if ch == b'1' {
             self.pos += 1;
@@ -237,8 +242,11 @@ fn node_to_compact(node: &EmlNode) -> String {
         EmlNode::One => "1".to_string(),
         EmlNode::Zero => "0".to_string(),
         EmlNode::Var(i) => format!("x{i}"),
-        EmlNode::Eml { left, right } | EmlNode::EmlStar { left, right } => {
+        EmlNode::Eml { left, right } => {
             format!("E({},{})", node_to_compact(left), node_to_compact(right))
+        }
+        EmlNode::EmlStar { left, right } => {
+            format!("E*({},{})", node_to_compact(left), node_to_compact(right))
         }
     }
 }
@@ -389,6 +397,13 @@ fn parse_formula_call(name: &str, tokens: &[FormulaToken], pos: &mut usize) -> R
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_compact_roundtrip_with_zero_and_star() {
+        let term = parse("E*(0,E(1,x0))").unwrap();
+        assert_eq!(parse(&to_compact_string(&term)).unwrap(), term);
+        assert!(parse("01").is_err());
+    }
 
     #[test]
     fn test_parse_one() {

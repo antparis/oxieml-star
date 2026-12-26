@@ -16,6 +16,9 @@ use oxieml::tree::EmlTree;
 use std::io::IsTerminal;
 use std::io::Read;
 
+#[path = "oxieml/strict_route.rs"]
+mod strict_route;
+
 /// Known mathematical constants to check against.
 const KNOWN_CONSTANTS: &[(&str, f64)] = &[
     ("e (Euler's number)", std::f64::consts::E),
@@ -141,6 +144,14 @@ fn main() {
             std::process::exit(1);
         }
     };
+
+    if args.get(1).is_some_and(|a| a == "--route") {
+        if let Err(e) = strict_route::run(&args[1..], &fmt, &out) {
+            eprintln!("Route refused: {e}");
+            std::process::exit(1);
+        }
+        return;
+    }
 
     // --lower flag: lower an EML expression and format the result
     if let Some(pos) = args.iter().position(|a| a == "--lower") {
@@ -1179,6 +1190,8 @@ fn usage_text() -> &'static str {
         "  oxieml --symreg --vars 1 --file data.txt  # Discover formula from data\n",
         "\n",
         "Flags:\n",
+        "  --route <full|real|imag|norm2> <expr> [x0=re,im]  Strict MIXTE routing\n",
+        "  --reference                Disable rewrites for --route (same strict semantics)\n",
         "  --gen  <name>, -g <name>    Generate EML tree for a named function/constant\n",
         "  --lower <expr>              Lower & simplify an EML expression\n",
         "  --grad <idx>,  -d <idx>     Compute symbolic partial derivative w.r.t. variable <idx>\n",

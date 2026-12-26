@@ -62,6 +62,21 @@ let mod_sq = Canonical::mod_squared(&z);   // |z|² at depth 3
 
 ### Opt-in strict complex routing
 
+Run the router directly on the original EML tree, without algebraic lowering:
+
+```sh
+cargo run -- --route real 'E*(1,x0)' x0=-2,3
+cargo run -- --route full 'E*(1,x0)' x0=-2,3 --format json
+cargo run -- --route real 'E*(1,x0)' x0=-2,3 --reference
+```
+
+The observation is `full`, `real`, `imag`, or `norm2`. `--reference`
+runs the same strict interpreter without rewrites. The strict mode refuses
+logarithms of zero and non-finite intermediate results; it does not clamp
+exponentials. These rules deliberately differ from the legacy evaluator,
+whose default behavior remains unchanged. On the exact negative real axis
+the logarithm uses +π for either sign of floating-point zero.
+
 For an independently validated MIXTE lowered expression, choose which result
 must be preserved: both coordinates, the real coordinate, the imaginary
 coordinate, or the squared modulus. The router removes a mirror only when

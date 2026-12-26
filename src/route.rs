@@ -6,6 +6,7 @@
 //! known to preserve the original expression's domain and complex branch.
 
 use crate::LoweredOp;
+use crate::tree::{EmlNode, EmlTree};
 use num_complex::Complex64;
 use std::f64::consts::PI;
 
@@ -35,6 +36,8 @@ pub enum RouteError {
     LogZero,
     /// A bounded tree depth was exceeded before planning.
     DepthBudget,
+    /// A bounded expanded tree size was exceeded before planning.
+    NodeBudget,
 }
 
 /// The rewrite used by the planner; every rewrite keeps its input evaluated.
@@ -50,6 +53,8 @@ pub enum Rule {
     NormIgnoresMirror,
     /// Re(Log(z)) is log of the modulus with the same zero refusal.
     LogMagnitudeOnly,
+    /// A gate's real output needs the right operand's magnitude, not its angle.
+    GateRealMagnitude,
 }
 
 #[derive(Clone, Debug)]
@@ -67,6 +72,7 @@ enum Expr {
     Im(Box<Self>),
     Norm(Box<Self>),
     LogMagnitude(Box<Self>),
+    RealSubLogMagnitude(Box<Self>, Box<Self>),
 }
 
 impl Expr {
@@ -87,9 +93,28 @@ impl Expr {
         })
     }
 
+    fn from_tree(x: &EmlNode, depth: usize, remaining: &mut usize) -> Result<Self, RouteError> {
+        if depth == 0 { return Err(RouteError::DepthBudget); }
+        *remaining = remaining.checked_sub(1).ok_or(RouteError::NodeBudget)?;
+        Ok(match x {
+            EmlNode::One => Self::Constant(1.0),
+            EmlNode::Zero => Self::Constant(0.0),
+            EmlNode::Var(i) => Self::Var(*i),
+            EmlNode::Eml { left, right } | EmlNode::EmlStar { left, right } => {
+                let left = Self::from_tree(left, depth - 1, remaining)?;
+                let right = Self::from_tree(right, depth - 1, remaining)?;
+                let right = if matches!(x, EmlNode::EmlStar { .. }) {
+                    Self::Conj(Box::new(right))
+                } else { right };
+                Self::Sub(Box::new(Self::Exp(Box::new(left))), Box::new(Self::Ln(Box::new(right))))
+            }
+        })
+    }
+
     fn cost(&self)->usize {
         match self {
             Self::Constant(_) | Self::Var(_)=>0,
+            Self::RealSubLogMagnitude(a,b)=>2+a.cost()+b.cost(),
             Self::Add(a,b) | Self::Sub(a,b) | Self::Mul(a,b)=>1+a.cost()+b.cost(),
             Self::Neg(a) | Self::Exp(a) | Self::Ln(a) | Self::Conj(a)
             | Self::Re(a) | Self::Im(a) | Self::Norm(a) | Self::LogMagnitude(a)=>1+a.cost(),
@@ -106,6 +131,17 @@ impl Expr {
             Self::Re(a)=>match *rec(a,rules) {
                 Self::Conj(b)=>{ rules.push(Rule::RealIgnoresMirror); Self::Re(b).optimize(rules) }
                 Self::Ln(b)=>{ rules.push(Rule::LogMagnitudeOnly); Self::LogMagnitude(b) }
+                Self::Sub(left, right) if matches!(right.as_ref(), Self::Ln(_)) => {
+                    let Self::Ln(arg) = *right else { unreachable!() };
+                    let arg = if let Self::Conj(arg) = *arg {
+                        rules.push(Rule::RealIgnoresMirror);
+                        arg
+                    } else { arg };
+                    // The discarded log ordinate is bounded by pi. Subtracting it
+                    // from any finite f64 ordinate cannot create an overflow.
+                    rules.push(Rule::GateRealMagnitude);
+                    Self::RealSubLogMagnitude(left, arg)
+                }
                 b=>Self::Re(Box::new(b)),
             },
             Self::Im(a)=>match *rec(a,rules) {
@@ -143,6 +179,7 @@ impl Expr {
             Self::Im(a)=>r(a.eval(inputs)?.im),
             Self::Norm(a)=>r(a.eval(inputs)?.norm_sqr()),
             Self::LogMagnitude(a)=>r(log_magnitude(a.eval(inputs)?)?),
+            Self::RealSubLogMagnitude(a,b)=>r(a.eval(inputs)?.re-log_magnitude(b.eval(inputs)?)?),
         };
         if y.re.is_finite() && y.im.is_finite(){Ok(y)}else{Err(RouteError::NonFinite)}
     }
@@ -160,7 +197,15 @@ impl RoutePlan {
     /// Plan only under the explicit MIXTE, strict, principal-log contract.
     /// The caller must not pass a lowered tree whose domain or branch is unverified.
     pub fn from_lowered_mixed_strict(term:&LoweredOp, observation:Observation)->Result<Self,RouteError>{
-        let expr=Expr::from_lowered(term,128)?;
+        Ok(Self::plan(Expr::from_lowered(term,128)?, observation))
+    }
+    /// Plan directly from the original tree, without algebraic lowering or simplification.
+    /// Uses strict finite MIXTE semantics, not the legacy clamped evaluator.
+    pub fn from_tree_mixed_strict(term: &EmlTree, observation: Observation) -> Result<Self, RouteError> {
+        let mut budget = 16_384;
+        Ok(Self::plan(Expr::from_tree(&term.root, 128, &mut budget)?, observation))
+    }
+    fn plan(expr: Expr, observation: Observation) -> Self {
         let original=match observation {
             Observation::Full=>expr,
             Observation::Real=>Expr::Re(Box::new(expr)),
@@ -169,7 +214,7 @@ impl RoutePlan {
         };
         let mut rules=Vec::new();
         let selected=original.clone().optimize(&mut rules);
-        Ok(Self{original,selected,rules})
+        Self{original,selected,rules}
     }
     /// Evaluate the selected plan. Refusals are explicit.
     pub fn evaluate(&self,inputs:&[Complex64])->Result<Complex64,RouteError>{self.selected.eval(inputs)}
