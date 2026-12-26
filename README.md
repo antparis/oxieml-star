@@ -60,6 +60,129 @@ let re_z = Canonical::real_part(&z);       // Re(z) at depth 3
 let mod_sq = Canonical::mod_squared(&z);   // |z|² at depth 3
 ```
 
+### Opt-in strict complex routing
+
+Run the router directly on the original EML tree, without algebraic lowering:
+
+```sh
+cargo run -- --route real 'E*(1,x0)' x0=-2,3
+cargo run -- --route full 'E*(1,x0)' x0=-2,3 --format json
+cargo run -- --route real 'E*(1,x0)' x0=-2,3 --reference
+```
+
+The observation is `full`, `real`, `imag`, or `norm2`. `--reference`
+runs the same strict interpreter without rewrites. The strict mode refuses
+logarithms of zero and non-finite intermediate results; it does not clamp
+exponentials. These rules deliberately differ from the legacy evaluator,
+whose default behavior remains unchanged. On the exact negative real axis
+the logarithm uses +π for either sign of floating-point zero.
+
+For an independently validated MIXTE lowered expression, choose which result
+must be preserved: both coordinates, the real coordinate, the imaginary
+coordinate, or the squared modulus. The router removes a mirror only when
+the observation makes it redundant. It retains the strict refusal at zero,
+the principal branch `(-π, π]`, and falls back by returning an explicit
+error for unsupported operations. This is a hybrid evaluator, **not** a
+claim that external projection is a single pure EML★ gate.
+
+```rust
+use num_complex::Complex64;
+use oxieml::{LoweredOp, Observation, RoutePlan};
+
+let term = LoweredOp::Conj(Box::new(LoweredOp::Var(0)));
+let plan = RoutePlan::from_lowered_mixed_strict(&term, Observation::Real)
+    .expect("supported lowered expression");
+assert_eq!(plan.evaluate(&[Complex64::new(2.0, 3.0)]), Ok(Complex64::new(2.0, 0.0)));
+assert_eq!(plan.costs(), (2, 1));
+```
+
+Routing does not certify the upstream lowering, alter the existing real
+evaluator, or automatically use the short mirror outside its proven strip.
+The exact Gaussian-integer branch check returns no shortcut when its
+arithmetic cannot be established. Operation counts are model costs, not
+benchmarks or proofs of global optimality.
+
+### Backward observation through layers
+
+```sh
+cargo run -- --route real 'E*(E*(x0,1),E*(0,1))' x0=0.25 --layers
+```
+
+With `--layers`, Re is propagated from the output toward earlier gates.
+The exponential keeps both coordinates unless its input is established to
+be real from the current input and subtree. An output that only needs the
+real part of a logarithm uses its magnitude and skips the right reflection.
+Full or angle-sensitive paths retain the complex result and its branch.
+Strict refusals (including zero logarithms and overflows) are preserved.
+The CLI reports the selected layer counts; they are not timings.
+Without `--layers`, the existing modes behave as before.
+
+### Experimental: Quadruplay's proposed third arm
+
+**Quadruplay proposed** the ternary extension
+`E3(x,y,z) = exp(x) - Log(y) + Re(z) * Im(z)`. The third arm adds a real
+offset; for example `z=3+2i` adds 6 and its mirror adds −6. This is separate
+from EML★ and does not change the existing binary grammar or evaluator.
+
+OxiEML adds an optional search guard. It can prune an imaginary mismatch
+only with no continuation (or the identity `x0`) and a safe finite range.
+A nontrivial continuation is always fully evaluated. In particular,
+`E(x0,1)` can turn the real offset into an imaginary change, so the guard
+cannot be used there. Zero logarithm and overflow remain explicit refusals.
+
+```sh
+cargo run -- --quad-route 0 1 3,2
+cargo run -- --quad-route 0 0,1 3,2 --match-imag 0 0
+cargo run -- --quad-route 0 0,1 3,2 --then 'E(x0,1)' --match-imag 0 0
+```
+
+The optional comparison takes a target and an absolute tolerance. The CLI
+distinguishes a match, a fully evaluated miss, and a pruned mismatch.
+
+### Experimental search pilot and crash recovery
+
+The opt-in Rust pilot searches a **finite catalog of constant-valued
+recipes**. It starts with leaves and increases the modeled cost only if
+no candidate matches. It can try EML (cost 3), EML★ (4), and Quadruplay's
+third arm (7), with at most one nested gate. These are counts of the
+listed primitive operations, not wall-clock prices. This pilot does not
+synthesize unrestricted functions or change the strict evaluators.
+
+```sh
+cargo build --features pilot
+target/debug/oxieml --pilot runs/example --target -5,0 --max-arms 3 --max-cost 7
+target/debug/oxieml --pilot-status runs/example --pretty
+target/debug/oxieml --pilot-status runs/example
+target/debug/oxieml --pilot-resume runs/example
+```
+
+Use a new directory for each run. Optional: repeat `--leaf re,im` to replace
+the default catalog (up to 8 finite values); set `--tol`, `--max-cost` (up
+to 11), `--max-attempts` and `--batch`. A checkpoint stores cumulative
+counts, the phase decision, the best checked candidate and its cost,
+and what remains. Its percentage is relative to the configured attempt
+limit; a verified numerical match may stop well below 100%. A match
+means evaluation within the chosen tolerance, not a proof of an identity
+or of a global minimum. Logs can be compared by reading successive
+`lot-*.json` files. `partial` means the saved search is not complete;
+the separate `writer_active` field reports the local lock state when supported.
+
+Pass `--replica /path/to/independent-mounted-storage/run` at startup and
+when resuming a local run to copy checkpoints to an authorized second
+location. The pilot has no network or publication code. A second
+directory on the same disk is **not** protection from loss of the machine.
+Run `--pilot-status` or `--pilot-resume` on a surviving replica with the
+matching engine and platform. If a replica is attached later, only the
+latest checkpoint is synchronized initially. The recovery test exercises
+a killed process and a separate local directory, not actual power or disk loss.
+
+Each completed lot is written and flushed before atomic rename; Unix
+also synchronizes the directory. Earlier lots are immutable. Changes to
+the saved payload are detectable using its SHA-256 checksum (not a
+signature). A damaged latest checkpoint is refused; another intact copy
+can be inspected separately. A stopped process may need to recompute
+its in-flight lot. Never edit a live run directory.
+
 ### Reference
 
 Monnerot, A. (2026). *eml★: Minimal Anti-Holomorphic Extension of the EML Sheffer Operator*.

@@ -16,6 +16,14 @@ use oxieml::tree::EmlTree;
 use std::io::IsTerminal;
 use std::io::Read;
 
+#[path = "oxieml/strict_route.rs"]
+mod strict_route;
+#[cfg(feature = "pilot")]
+#[path = "oxieml/pilot.rs"]
+mod pilot;
+#[path = "oxieml/quad_route.rs"]
+mod quad_route;
+
 /// Known mathematical constants to check against.
 const KNOWN_CONSTANTS: &[(&str, f64)] = &[
     ("e (Euler's number)", std::f64::consts::E),
@@ -126,6 +134,44 @@ fn main() {
         return;
     }
 
+    if args.get(1).is_some_and(|x| matches!(x.as_str(), "--pilot" | "--pilot-resume" | "--pilot-status")) {
+        #[cfg(feature = "pilot")]
+        if let Err(e) = pilot::run(&args[1..]) {
+            eprintln!("Pilot: {e}");
+            std::process::exit(1);
+        }
+        #[cfg(not(feature = "pilot"))]
+        {
+            eprintln!("Pilot requires building with --features pilot");
+            std::process::exit(1);
+        }
+        return;
+    }
+
+    if args.get(1).is_some_and(|x| x == "--mirror-log-contract") {
+        use oxieml::route::{mirror_log_contract, MirrorLogContract::*};
+        if args.len() != 4 {
+            eprintln!("Usage: oxieml --mirror-log-contract REAL IMAG");
+            std::process::exit(2);
+        }
+        let coordinate = |s: &str| s.parse::<f64>().ok().filter(|v| {
+            if *v != 0.0 { return true; }
+            let mantissa = s.split(['e', 'E']).next().unwrap_or("");
+            !mantissa.bytes().any(|b| matches!(b, b'1'..=b'9'))
+        });
+        let (Some(re), Some(im)) = (coordinate(&args[2]), coordinate(&args[3])) else {
+            eprintln!("Coordinates must be representable, not rounded to zero");
+            std::process::exit(2);
+        };
+        match mirror_log_contract(num_complex::Complex64::new(re, im)) {
+            Ok(Equal) => println!("equivalent_for_represented_input"),
+            Ok(BranchCut) => println!("different_on_negative_real_axis"),
+            Ok(BothRefuseZero) => println!("both_refuse_log_zero"),
+            Err(e) => { eprintln!("Cannot classify: {e:?}"); std::process::exit(2); }
+        }
+        return;
+    }
+
     // --format / --output are global flags consumed by subcommands.
     let fmt = match OutputFormat::from_args(&args) {
         Ok(f) => f,
@@ -141,6 +187,22 @@ fn main() {
             std::process::exit(1);
         }
     };
+
+    if args.get(1).is_some_and(|a| a == "--quad-route") {
+        if let Err(e) = quad_route::run(&args[1..], &fmt, &out) {
+            eprintln!("Quadruplay route refused: {e}");
+            std::process::exit(1);
+        }
+        return;
+    }
+
+    if args.get(1).is_some_and(|a| a == "--route") {
+        if let Err(e) = strict_route::run(&args[1..], &fmt, &out) {
+            eprintln!("Route refused: {e}");
+            std::process::exit(1);
+        }
+        return;
+    }
 
     // --lower flag: lower an EML expression and format the result
     if let Some(pos) = args.iter().position(|a| a == "--lower") {
@@ -1179,6 +1241,13 @@ fn usage_text() -> &'static str {
         "  oxieml --symreg --vars 1 --file data.txt  # Discover formula from data\n",
         "\n",
         "Flags:\n",
+        "  --quad-route x y z         Experimental Quadruplay third arm (re,im inputs)\n",
+        "  --route <full|real|imag|norm2> <expr> [x0=re,im]  Strict MIXTE routing\n",
+        "  --reference                Disable rewrites for --route (same strict semantics)\n",
+        "  --mirror-log-contract re im  Check strict mirror/log interchange\n",
+        "  --layers                   Propagate Re requirements through strict EML layers\n",
+        "  --pilot <dir> --target re,im  Bounded resumable search (requires 'pilot' feature)\n",
+        "  --pilot-status <dir> [--pretty]; --pilot-resume <dir> [--replica <dir>]\n",
         "  --gen  <name>, -g <name>    Generate EML tree for a named function/constant\n",
         "  --lower <expr>              Lower & simplify an EML expression\n",
         "  --grad <idx>,  -d <idx>     Compute symbolic partial derivative w.r.t. variable <idx>\n",
