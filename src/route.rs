@@ -243,6 +243,27 @@ pub fn principal_log(z:Complex64)->Result<Complex64,RouteError>{
     Ok(Complex64::new(mag,angle))
 }
 
+/// Result of comparing Log(conj(z)) and conj(Log(z)) in the strict evaluator.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum MirrorLogContract {
+    /// Equal for this represented input and branch convention.
+    Equal,
+    /// Imaginary parts are +pi and -pi on the negative real axis.
+    BranchCut,
+    /// Both operations refuse zero.
+    BothRefuseZero,
+}
+
+/// Classify the interchange before a caller is allowed to apply it.
+pub fn mirror_log_contract(z: Complex64) -> Result<MirrorLogContract, RouteError> {
+    match principal_log(z) {
+        Err(RouteError::LogZero) => Ok(MirrorLogContract::BothRefuseZero),
+        Err(e) => Err(e),
+        Ok(_) if z.im == 0.0 && z.re < 0.0 => Ok(MirrorLogContract::BranchCut),
+        Ok(_) => Ok(MirrorLogContract::Equal),
+    }
+}
+
 /// Conservative eligibility for the historical short mirror, not its evaluator.
 /// Values on or extremely near either boundary use the complete mirror.
 pub fn historical_short_mirror_eligible(imaginary:f64)->bool{
@@ -267,6 +288,30 @@ pub fn gaussian_log_product_wrap(z:(i64,i64),w:(i64,i64))->Option<i8>{
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn mirror_log_contract_matches_existing_strict_evaluator() {
+        for re in [-3.0, -1.0, -0.0, 0.0, 1.0, 3.0] {
+            for im in [-1.0, -1e-12, -0.0, 0.0, 1e-12, 1.0] {
+                let z = Complex64::new(re, im);
+                let actual = mirror_log_contract(z).unwrap();
+                let left = principal_log(z.conj());
+                let right = principal_log(z).map(|w| w.conj());
+                match actual {
+                    MirrorLogContract::Equal => assert_eq!(left.unwrap(), right.unwrap()),
+                    MirrorLogContract::BranchCut => {
+                        assert_eq!(left.unwrap().im, PI);
+                        assert_eq!(right.unwrap().im, -PI);
+                    },
+                    MirrorLogContract::BothRefuseZero => {
+                        assert_eq!(left, Err(RouteError::LogZero));
+                        assert_eq!(right, Err(RouteError::LogZero));
+                    },
+                }
+            }
+        }
+        assert_eq!(mirror_log_contract(Complex64::new(f64::INFINITY, 0.0)), Err(RouteError::NonFinite));
+    }
+
     fn x()->Box<LoweredOp>{Box::new(LoweredOp::Var(0))}
     fn p(term:&LoweredOp, obs:Observation)->RoutePlan{
         RoutePlan::from_lowered_mixed_strict(term,obs).unwrap()

@@ -148,6 +148,30 @@ fn main() {
         return;
     }
 
+    if args.get(1).is_some_and(|x| x == "--mirror-log-contract") {
+        use oxieml::route::{mirror_log_contract, MirrorLogContract::*};
+        if args.len() != 4 {
+            eprintln!("Usage: oxieml --mirror-log-contract REAL IMAG");
+            std::process::exit(2);
+        }
+        let coordinate = |s: &str| s.parse::<f64>().ok().filter(|v| {
+            if *v != 0.0 { return true; }
+            let mantissa = s.split(['e', 'E']).next().unwrap_or("");
+            !mantissa.bytes().any(|b| matches!(b, b'1'..=b'9'))
+        });
+        let (Some(re), Some(im)) = (coordinate(&args[2]), coordinate(&args[3])) else {
+            eprintln!("Coordinates must be representable, not rounded to zero");
+            std::process::exit(2);
+        };
+        match mirror_log_contract(num_complex::Complex64::new(re, im)) {
+            Ok(Equal) => println!("equivalent_for_represented_input"),
+            Ok(BranchCut) => println!("different_on_negative_real_axis"),
+            Ok(BothRefuseZero) => println!("both_refuse_log_zero"),
+            Err(e) => { eprintln!("Cannot classify: {e:?}"); std::process::exit(2); }
+        }
+        return;
+    }
+
     // --format / --output are global flags consumed by subcommands.
     let fmt = match OutputFormat::from_args(&args) {
         Ok(f) => f,
@@ -1220,6 +1244,7 @@ fn usage_text() -> &'static str {
         "  --quad-route x y z         Experimental Quadruplay third arm (re,im inputs)\n",
         "  --route <full|real|imag|norm2> <expr> [x0=re,im]  Strict MIXTE routing\n",
         "  --reference                Disable rewrites for --route (same strict semantics)\n",
+        "  --mirror-log-contract re im  Check strict mirror/log interchange\n",
         "  --layers                   Propagate Re requirements through strict EML layers\n",
         "  --pilot <dir> --target re,im  Bounded resumable search (requires 'pilot' feature)\n",
         "  --pilot-status <dir> [--pretty]; --pilot-resume <dir> [--replica <dir>]\n",
