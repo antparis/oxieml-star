@@ -13,22 +13,7 @@ pub fn run(args: &[String], format: &OutputFormat, out: &Option<PathBuf>) -> Res
         _ => return Err(bad_usage.into()),
     };
     if *format == OutputFormat::Latex { return Err("--route supports pretty or json output".into()); }
-    if !expression.is_ascii() || expression.len() > 65_536 {
-        return Err("--route requires an ASCII expression of at most 65536 bytes".into());
-    }
-    let mut depth = 0i32;
-    for byte in expression.bytes() {
-        match byte { b'(' => depth += 1, b')' => depth -= 1, _ => {} }
-        if !(0..128).contains(&depth) { return Err("unbalanced parentheses or route depth budget".into()); }
-    }
-    // Guard the parser's variable metadata before it computes index + 1.
-    for segment in expression.split('x').skip(1) {
-        let len = segment.bytes().take_while(u8::is_ascii_digit).count();
-        if len != 0 && !matches!(segment[..len].parse::<usize>(), Ok(0..=4095)) {
-            return Err("variable index outside x0..x4095".into());
-        }
-    }
-    let tree = parse(expression).map_err(|e| e.to_string())?;
+    let tree = parse_bounded(expression)?;
     let mut bindings = vec![None; tree.num_vars()];
     let mut reference = false;
     let mut it = rest.iter();
@@ -63,4 +48,23 @@ pub fn run(args: &[String], format: &OutputFormat, out: &Option<PathBuf>) -> Res
         _ => format!("Result: {} {:+}i\nUnit operations: {}\n",result.re,result.im,if reference { original } else { selected }),
     };
     write_output(&content, out).map_err(|e| e.to_string())
+}
+
+pub(super) fn parse_bounded(expression: &str) -> Result<oxieml::tree::EmlTree, String> {
+    if !expression.is_ascii() || expression.len() > 65_536 {
+        return Err("--route requires an ASCII expression of at most 65536 bytes".into());
+    }
+    let mut depth = 0i32;
+    for byte in expression.bytes() {
+        match byte { b'(' => depth += 1, b')' => depth -= 1, _ => {} }
+        if !(0..128).contains(&depth) { return Err("unbalanced parentheses or route depth budget".into()); }
+    }
+    // Guard the parser's variable metadata before it computes index + 1.
+    for segment in expression.split('x').skip(1) {
+        let len = segment.bytes().take_while(u8::is_ascii_digit).count();
+        if len != 0 && !matches!(segment[..len].parse::<usize>(), Ok(0..=4095)) {
+            return Err("variable index outside x0..x4095".into());
+        }
+    }
+    parse(expression).map_err(|e| e.to_string())
 }

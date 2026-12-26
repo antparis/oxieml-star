@@ -51,6 +51,7 @@ pub mod lower_units;
 pub mod named_const;
 pub mod parser;
 pub mod route;
+pub mod quadruplay;
 #[cfg(feature = "simd")]
 pub mod simd_eval;
 pub mod simplify;

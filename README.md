@@ -102,6 +102,28 @@ The exact Gaussian-integer branch check returns no shortcut when its
 arithmetic cannot be established. Operation counts are model costs, not
 benchmarks or proofs of global optimality.
 
+### Experimental: Quadruplay's proposed third arm
+
+**Quadruplay proposed** the ternary extension
+`E3(x,y,z) = exp(x) - Log(y) + Re(z) * Im(z)`. The third arm adds a real
+offset; for example `z=3+2i` adds 6 and its mirror adds −6. This is separate
+from EML★ and does not change the existing binary grammar or evaluator.
+
+OxiEML adds an optional search guard. It can prune an imaginary mismatch
+only with no continuation (or the identity `x0`) and a safe finite range.
+A nontrivial continuation is always fully evaluated. In particular,
+`E(x0,1)` can turn the real offset into an imaginary change, so the guard
+cannot be used there. Zero logarithm and overflow remain explicit refusals.
+
+```sh
+cargo run -- --quad-route 0 1 3,2
+cargo run -- --quad-route 0 0,1 3,2 --match-imag 0 0
+cargo run -- --quad-route 0 0,1 3,2 --then 'E(x0,1)' --match-imag 0 0
+```
+
+The optional comparison takes a target and an absolute tolerance. The CLI
+distinguishes a match, a fully evaluated miss, and a pruned mismatch.
+
 ### Reference
 
 Monnerot, A. (2026). *eml★: Minimal Anti-Holomorphic Extension of the EML Sheffer Operator*.
