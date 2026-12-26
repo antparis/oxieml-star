@@ -32,6 +32,8 @@ enum TapeEntry {
     Var,
     /// An EML node: indices of left and right children in the tape.
     Eml(usize, usize),
+    /// An EML★ node: the right child is conjugated before the logarithm.
+    EmlStar(usize, usize),
 }
 
 impl ParameterizedEmlTree {
@@ -86,13 +88,18 @@ impl ParameterizedEmlTree {
 
         for i in (0..n).rev() {
             let g = grad_values[i];
-            if let TapeEntry::Eml(left_idx, right_idx) = &tape[i] {
+            if let TapeEntry::Eml(left_idx, right_idx) | TapeEntry::EmlStar(left_idx, right_idx) =
+                &tape[i]
+            {
                 let left_val = values[*left_idx];
                 let right_val = values[*right_idx];
                 let d_left = clamped_exp(left_val);
                 let d_right = -Complex64::new(1.0, 0.0) / right_val;
                 grad_values[*left_idx] += g * d_left;
-                grad_values[*right_idx] += g * d_right;
+                // Adjoints satisfy d(out) = Re(adjoint * d(value)); conjugating the
+                // right input therefore conjugates the incoming adjoint.
+                let g_right = if matches!(tape[i], TapeEntry::EmlStar(..)) { g.conj() } else { g };
+                grad_values[*right_idx] += g_right * d_right;
             }
         }
 
@@ -134,7 +141,9 @@ impl ParameterizedEmlTree {
         // Traverse tape in reverse
         for i in (0..n).rev() {
             let g = grad_values[i];
-            if let TapeEntry::Eml(left_idx, right_idx) = &tape[i] {
+            if let TapeEntry::Eml(left_idx, right_idx) | TapeEntry::EmlStar(left_idx, right_idx) =
+                &tape[i]
+            {
                 let left_val = values[*left_idx];
                 let right_val = values[*right_idx];
 
@@ -145,7 +154,10 @@ impl ParameterizedEmlTree {
                 let d_right = -Complex64::new(1.0, 0.0) / right_val;
 
                 grad_values[*left_idx] += g * d_left;
-                grad_values[*right_idx] += g * d_right;
+                // Adjoints satisfy d(out) = Re(adjoint * d(value)); conjugating the
+                // right input therefore conjugates the incoming adjoint.
+                let g_right = if matches!(tape[i], TapeEntry::EmlStar(..)) { g.conj() } else { g };
+                grad_values[*right_idx] += g_right * d_right;
             }
         }
 
@@ -210,10 +222,16 @@ impl ParameterizedEmlTree {
 
                 let left_val = values[left_idx];
                 let right_val = values[right_idx];
+                let star = matches!(node, EmlNode::EmlStar { .. });
+                let right_val = if star { right_val.conj() } else { right_val };
                 let result = eml_complex_grad(left_val, right_val)?;
 
                 let idx = tape.len();
-                tape.push(TapeEntry::Eml(left_idx, right_idx));
+                tape.push(if star {
+                    TapeEntry::EmlStar(left_idx, right_idx)
+                } else {
+                    TapeEntry::Eml(left_idx, right_idx)
+                });
                 values.push(result);
                 Ok(idx)
             }
@@ -266,15 +284,19 @@ fn reconstruct_node(node: &EmlNode, params: &[f64], param_idx: &mut usize) -> Ar
         EmlNode::One | EmlNode::Zero => {
             let _p = params[*param_idx];
             *param_idx += 1;
-            // Keep as One — the parameter was used during optimization
-            // but the reconstructed tree uses the standard EmlNode::One
-            Arc::new(EmlNode::One)
+            // The parameter was used during optimization; the reconstructed
+            // tree keeps the standard leaf of the topology.
+            Arc::new(node.clone())
         }
         EmlNode::Var(i) => Arc::new(EmlNode::Var(*i)),
         EmlNode::Eml { left, right } | EmlNode::EmlStar { left, right } => {
             let l = reconstruct_node(left, params, param_idx);
             let r = reconstruct_node(right, params, param_idx);
-            Arc::new(EmlNode::Eml { left: l, right: r })
+            Arc::new(if matches!(node, EmlNode::EmlStar { .. }) {
+                EmlNode::EmlStar { left: l, right: r }
+            } else {
+                EmlNode::Eml { left: l, right: r }
+            })
         }
     }
 }

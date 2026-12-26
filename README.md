@@ -41,7 +41,8 @@ which extends the EML grammar to cover **anti-holomorphic** functions.
 Two operators and one constant generate **all** elementary functions — holomorphic
 and anti-holomorphic — including:
 
-- `conj(z)` at depth 2 (Theorem 3.1, valid for Im(z) ∈ [-π, π))
+- `conj(z) = 1 - eml★(0, eml(z, 1))`: two nested operators plus a subtraction
+  (Theorem 3.1, valid for Im(z) ∈ [-π, π)); depth 6 once written as a pure tree
 - `Re(z)`, `Im(z)`, `|z|²`, `|z|`
 - Conformal primary wavefunctions for 2D CFT
 
@@ -52,12 +53,12 @@ is introduced for this purpose.
 ### Canonical constructions
 
 ```rust
-use oxieml_star::canonical::Canonical;
+use oxieml::{Canonical, EmlTree};
 
 let z = EmlTree::var(0);
-let conj_z = Canonical::conj(&z);          // conj(z) at depth 2
-let re_z = Canonical::real_part(&z);       // Re(z) at depth 3
-let mod_sq = Canonical::mod_squared(&z);   // |z|² at depth 3
+let conj_z = Canonical::conj(&z);          // conj(z), tree depth 6
+let re_z = Canonical::real_part(&z);       // Re(z), tree depth 22
+let mod_sq = Canonical::mod_squared(&z);   // |z|², tree depth 18
 ```
 
 ### Reference

@@ -118,7 +118,9 @@ impl LoweredOp {
             // ---- Unary operators ------------------------------------------
 
             // −x == rhs  →  x == −rhs
-            Self::Neg(x) | Self::Conj(x) => x.solve_inner(target_var, LoweredOp::Neg(Box::new(rhs)).simplify()),
+            Self::Neg(x) => x.solve_inner(target_var, LoweredOp::Neg(Box::new(rhs)).simplify()),
+            // conj(x) == rhs  →  x == conj(rhs)
+            Self::Conj(x) => x.solve_inner(target_var, LoweredOp::Conj(Box::new(rhs)).simplify()),
 
             // exp(x) == rhs  →  x == ln(rhs)
             Self::Exp(x) => x.solve_inner(target_var, LoweredOp::Ln(Box::new(rhs)).simplify()),

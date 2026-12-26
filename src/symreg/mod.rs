@@ -1323,20 +1323,50 @@ mod tests {
 
     #[test]
     fn test_enumerate_depth0() {
-        let topos = enumerate_topologies(0, 1);
-        // Depth 0: One, Var(0) = 2 leaves
-        assert_eq!(topos.len(), 2);
+        use crate::tree::EmlNode;
+        for vars in 0..=3 {
+            let topos = enumerate_topologies(0, vars);
+            let mut expected = vec![EmlNode::One, EmlNode::Zero];
+            expected.extend((0..vars).map(EmlNode::Var));
+            assert_eq!(topos.len(), expected.len());
+            for leaf in expected {
+                assert_eq!(
+                    topos.iter().filter(|t| t.root.as_ref() == &leaf).count(),
+                    1,
+                    "missing or duplicated leaf: {leaf:?}",
+                );
+            }
+        }
     }
 
     #[test]
     fn test_enumerate_depth1() {
+        use crate::tree::EmlNode;
+        use std::sync::Arc;
         let topos = enumerate_topologies(1, 1);
-        // Depth 0: 2 leaves (One, x0)
-        // Depth 1: each pair of leaves → 2*2 = 4, but exact-depth-1 means
-        // at least one child at depth 0 (which all leaves are), so all combos.
-        // Actually: trees at depth exactly 1 have both children at depth 0.
-        // That's 2*2 = 4 trees. Plus 2 depth-0 trees = 6 total.
-        assert!(topos.len() >= 6);
+        let leaves = [EmlNode::One, EmlNode::Zero, EmlNode::Var(0)];
+        let mut expected = leaves.to_vec();
+        for left in &leaves {
+            for right in &leaves {
+                expected.push(EmlNode::Eml {
+                    left: Arc::new(left.clone()),
+                    right: Arc::new(right.clone()),
+                });
+                expected.push(EmlNode::EmlStar {
+                    left: Arc::new(left.clone()),
+                    right: Arc::new(right.clone()),
+                });
+            }
+        }
+        // This is a grammar test, not a claim that every term is evaluable.
+        assert_eq!(topos.len(), 21);
+        for node in expected {
+            assert_eq!(
+                topos.iter().filter(|t| t.root.as_ref() == &node).count(),
+                1,
+                "missing or duplicated topology: {node:?}",
+            );
+        }
     }
 
     #[test]

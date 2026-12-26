@@ -47,8 +47,21 @@ zbar = sp.Symbol("zbar")
 # differentiate cleanly), we use the independent symbol zbar.
 # ------------------------------------------------------------------
 def op_conj(expr):
-    """conj of an expression: swap z<->zbar throughout."""
-    return expr.subs({z: zbar, zbar: z}, simultaneous=True)
+    """conj of an expression: swap z<->zbar AND conjugate every constant.
+
+    log(u) and non-integer powers follow the principal branch, so for them
+    conj(f(u)) = f(conj(u)) holds away from the cut.
+    """
+    expr = sp.sympify(expr)
+    if expr.is_number:
+        return sp.conjugate(expr)
+    if expr == z:
+        return zbar
+    if expr == zbar:
+        return z
+    if expr.is_Symbol:
+        raise ValueError(f"unknown symbol {expr}: is it real or complex?")
+    return expr.func(*[op_conj(arg) for arg in expr.args])
 
 
 def op_my_real(expr):

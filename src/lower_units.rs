@@ -68,8 +68,8 @@ impl LoweredOp {
                 }
             }
 
-            // Negation preserves units.
-            Self::Neg(x) => x.check_units(var_units),
+            // Negation and conjugation preserve units.
+            Self::Neg(x) | Self::Conj(x) => x.check_units(var_units),
 
             // Add / Sub: both operands must have the same units.
             Self::Add(a, b) | Self::Sub(a, b) => {

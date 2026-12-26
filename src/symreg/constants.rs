@@ -7,141 +7,54 @@
 
 use crate::lower::LoweredOp;
 use crate::named_const::NamedConst;
-use crate::tree::EmlTree;
+use crate::tree::{EmlNode, EmlTree};
 
-/// Bake learned parameters into a lowered operation tree.
+/// Lower the topology with the learned value of every constant leaf.
 ///
-/// Walks the EML topology and the lowered op tree in tandem, substituting
-/// each `Const(1.0)` that originated from a `One` node with `Const(param[i])`.
-/// This produces a `LoweredOp` tree that reflects the actual values discovered
-/// by the Adam optimizer — suitable for pretty-printing and constants extraction.
-///
-/// # Strategy
-///
-/// `lower_node` consumes `EmlNode::One` nodes in various patterns:
-/// - `eml(x, One)` → `Exp(x)` (the `One` is hidden inside the pattern)
-/// - `eml(One, One)` → `Const(e)` (both Ones collapsed to e)
-/// - etc.
-///
-/// Because patterns swallow `One` nodes before we can intercept them, this
-/// function uses a post-lowering substitution: it scans the resulting
-/// `LoweredOp` tree for `Const(1.0)` nodes and replaces them with the
-/// corresponding parameter value in post-order.
-///
-/// The substitution is best-effort: if the lowering collapsed several `One`
-/// nodes into a single constant (e.g., `Const(e)`), those values are not
-/// individually accessible. In that case, the `Const(e)` is left as-is.
-///
-/// This is adequate for the constants-extraction use-case, where we scan
-/// all `Const` positions regardless of their origin.
+/// `ParameterizedEmlTree` stores one parameter per `One` or `Zero` leaf, in
+/// left-to-right order. If every parameter still has its leaf's own value, the
+/// pattern-matching lowering applies. Otherwise its rewrites are not valid
+/// (`eml(x, p) = exp(x) - ln(p)`, not `exp(x)`), and each gate is lowered as is.
 pub(super) fn bake_params_into_lowered(topology: &EmlTree, params: &[f64]) -> LoweredOp {
-    use crate::grad::ParameterizedEmlTree;
-
-    if params.is_empty() {
+    let mut leaves = Vec::new();
+    constant_leaves(&topology.root, &mut leaves);
+    let unchanged = leaves.len() != params.len()
+        || leaves.iter().zip(params).all(|(leaf, p)| (leaf - p).abs() < 1e-15);
+    if unchanged {
         return topology.lower();
     }
+    lower_with_params(&topology.root, &mut params.iter().copied())
+}
 
-    // Build a parameterized tree and substitute params into the lowered form.
-    // We walk the EML node tree, building a modified version where each
-    // EmlNode::One is replaced by a Const with the corresponding param value.
-    let mut param_idx = 0usize;
-    let ptree = ParameterizedEmlTree::from_topology(topology, 1.0);
-    // Verify param count matches
-    if ptree.params.len() != params.len() {
-        return topology.lower();
-    }
-
-    // Walk the EML node tree, substituting Ones with param values, then lower.
-    fn substitute_ones(
-        node: &crate::tree::EmlNode,
-        params: &[f64],
-        idx: &mut usize,
-    ) -> std::sync::Arc<crate::tree::EmlNode> {
-        use crate::tree::EmlNode;
-        match node {
-            EmlNode::One | EmlNode::Zero => {
-                // Replace One with Var(MAX-1) as a sentinel carrying the param value.
-                // Since EmlNode has no Const variant, we keep One but track the mapping.
-                // The substitution happens post-lowering via replace_const_one below.
-                let _p = params[*idx];
-                *idx += 1;
-                std::sync::Arc::new(EmlNode::One)
-            }
-            EmlNode::Var(i) => std::sync::Arc::new(EmlNode::Var(*i)),
-            EmlNode::Eml { left, right } | EmlNode::EmlStar { left, right } => {
-                let l = substitute_ones(left, params, idx);
-                let r = substitute_ones(right, params, idx);
-                std::sync::Arc::new(EmlNode::Eml { left: l, right: r })
-            }
+/// Values of the constant leaves, left to right.
+fn constant_leaves(node: &EmlNode, out: &mut Vec<f64>) {
+    match node {
+        EmlNode::One => out.push(1.0),
+        EmlNode::Zero => out.push(0.0),
+        EmlNode::Var(_) => {}
+        EmlNode::Eml { left, right } | EmlNode::EmlStar { left, right } => {
+            constant_leaves(left, out);
+            constant_leaves(right, out);
         }
     }
+}
 
-    // Strategy B (simplified): lower the topology, then walk the lowered tree
-    // and replace Const(1.0) nodes with their corresponding param values.
-    // We enumerate Const(1.0) positions in post-order to match the One-node
-    // post-order traversal order used in ParameterizedEmlTree.
-    let lowered = topology.lower();
-
-    fn replace_const_one(op: &LoweredOp, params: &[f64], idx: &mut usize) -> LoweredOp {
-        match op {
-            LoweredOp::Const(c) if (*c - 1.0).abs() < 1e-15 => {
-                if *idx < params.len() {
-                    let p = params[*idx];
-                    *idx += 1;
-                    LoweredOp::Const(p)
-                } else {
-                    op.clone()
-                }
+fn lower_with_params(node: &EmlNode, params: &mut impl Iterator<Item = f64>) -> LoweredOp {
+    match node {
+        EmlNode::One | EmlNode::Zero => LoweredOp::Const(params.next().unwrap_or(f64::NAN)),
+        EmlNode::Var(i) => LoweredOp::Var(*i),
+        EmlNode::Eml { left, right } | EmlNode::EmlStar { left, right } => {
+            let l = lower_with_params(left, params);
+            let mut r = lower_with_params(right, params);
+            if matches!(node, EmlNode::EmlStar { .. }) {
+                r = LoweredOp::Conj(Box::new(r));
             }
-            LoweredOp::Const(_) | LoweredOp::Var(_) | LoweredOp::NamedConst(_) => op.clone(),
-            LoweredOp::Neg(a) | LoweredOp::Conj(a) => LoweredOp::Neg(Box::new(replace_const_one(a, params, idx))),
-            LoweredOp::Exp(a) => LoweredOp::Exp(Box::new(replace_const_one(a, params, idx))),
-            LoweredOp::Ln(a) => LoweredOp::Ln(Box::new(replace_const_one(a, params, idx))),
-            LoweredOp::Sin(a) => LoweredOp::Sin(Box::new(replace_const_one(a, params, idx))),
-            LoweredOp::Cos(a) => LoweredOp::Cos(Box::new(replace_const_one(a, params, idx))),
-            LoweredOp::Tan(a) => LoweredOp::Tan(Box::new(replace_const_one(a, params, idx))),
-            LoweredOp::Sinh(a) => LoweredOp::Sinh(Box::new(replace_const_one(a, params, idx))),
-            LoweredOp::Cosh(a) => LoweredOp::Cosh(Box::new(replace_const_one(a, params, idx))),
-            LoweredOp::Tanh(a) => LoweredOp::Tanh(Box::new(replace_const_one(a, params, idx))),
-            LoweredOp::Arcsin(a) => LoweredOp::Arcsin(Box::new(replace_const_one(a, params, idx))),
-            LoweredOp::Arccos(a) => LoweredOp::Arccos(Box::new(replace_const_one(a, params, idx))),
-            LoweredOp::Arctan(a) => LoweredOp::Arctan(Box::new(replace_const_one(a, params, idx))),
-            LoweredOp::Arcsinh(a) => {
-                LoweredOp::Arcsinh(Box::new(replace_const_one(a, params, idx)))
-            }
-            LoweredOp::Arccosh(a) => {
-                LoweredOp::Arccosh(Box::new(replace_const_one(a, params, idx)))
-            }
-            LoweredOp::Arctanh(a) => {
-                LoweredOp::Arctanh(Box::new(replace_const_one(a, params, idx)))
-            }
-            LoweredOp::Add(a, b) => LoweredOp::Add(
-                Box::new(replace_const_one(a, params, idx)),
-                Box::new(replace_const_one(b, params, idx)),
-            ),
-            LoweredOp::Sub(a, b) => LoweredOp::Sub(
-                Box::new(replace_const_one(a, params, idx)),
-                Box::new(replace_const_one(b, params, idx)),
-            ),
-            LoweredOp::Mul(a, b) => LoweredOp::Mul(
-                Box::new(replace_const_one(a, params, idx)),
-                Box::new(replace_const_one(b, params, idx)),
-            ),
-            LoweredOp::Div(a, b) => LoweredOp::Div(
-                Box::new(replace_const_one(a, params, idx)),
-                Box::new(replace_const_one(b, params, idx)),
-            ),
-            LoweredOp::Pow(a, b) => LoweredOp::Pow(
-                Box::new(replace_const_one(a, params, idx)),
-                Box::new(replace_const_one(b, params, idx)),
-            ),
+            LoweredOp::Sub(
+                Box::new(LoweredOp::Exp(Box::new(l))),
+                Box::new(LoweredOp::Ln(Box::new(r))),
+            )
         }
     }
-
-    // Suppress unused-function warning for substitute_ones (used for clarity)
-    let _ = substitute_ones;
-
-    replace_const_one(&lowered, params, &mut param_idx)
 }
 
 /// Candidate named constants for constants extraction, ordered by priority.
@@ -179,7 +92,13 @@ fn substitute_const(
             }
         }
         LoweredOp::Var(_) => op.clone(),
-        LoweredOp::Neg(a) | LoweredOp::Conj(a) => LoweredOp::Neg(Box::new(substitute_const(
+        LoweredOp::Conj(a) => LoweredOp::Conj(Box::new(substitute_const(
+            a,
+            target_idx,
+            replacement,
+            current_idx,
+        ))),
+        LoweredOp::Neg(a) => LoweredOp::Neg(Box::new(substitute_const(
             a,
             target_idx,
             replacement,

@@ -193,7 +193,9 @@ pub(crate) fn raw_grad(op: &LoweredOp, wrt: usize) -> LoweredOp {
                 Box::new(da),
             )))
         }
-        LoweredOp::Neg(a) | LoweredOp::Conj(a) => LoweredOp::Neg(Box::new(raw_grad(a, wrt))),
+        LoweredOp::Neg(a) => LoweredOp::Neg(Box::new(raw_grad(a, wrt))),
+        // For a real variable, d/dx conj(f) = conj(f').
+        LoweredOp::Conj(a) => LoweredOp::Conj(Box::new(raw_grad(a, wrt))),
         LoweredOp::Pow(base, expo) => {
             // General power rule via exp-log rewriting:
             //   d/dx base^expo

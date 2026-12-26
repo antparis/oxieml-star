@@ -163,7 +163,9 @@ fn emit_rust_expr(op: &LoweredOp) -> String {
         LoweredOp::Pow(a, b) => {
             format!("({}).powf({})", emit_rust_expr(a), emit_rust_expr(b))
         }
-        LoweredOp::Neg(a) | LoweredOp::Conj(a) => {
+        // Generated functions take f64 arguments: conj is the identity.
+        LoweredOp::Conj(a) => emit_rust_expr(a),
+        LoweredOp::Neg(a) => {
             format!("(-({}))", emit_rust_expr(a))
         }
         LoweredOp::Tan(a) => {
