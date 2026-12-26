@@ -50,6 +50,7 @@ pub mod lower_simplify;
 pub mod lower_units;
 pub mod named_const;
 pub mod parser;
+pub mod route;
 #[cfg(feature = "simd")]
 pub mod simd_eval;
 pub mod simplify;
@@ -82,6 +83,7 @@ pub use lower::LoweredOp;
 pub use lower_interval::IntervalLO;
 pub use named_const::NamedConst;
 pub use parser::{ParseError, parse};
+pub use route::{Observation, RouteError, RoutePlan};
 pub use solve::SolveResult;
 pub use symreg::SymRegLoss;
 pub use symreg::{

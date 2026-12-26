@@ -54,7 +54,7 @@ pub fn dedupe_by_semantics(topologies: Vec<EmlTree>) -> Vec<EmlTree> {
         .collect()
 }
 
-/// Build leaf nodes: One and Var(0), Var(1), ...
+/// Build leaf nodes: One, Zero, and Var(0), Var(1), ...
 pub(super) fn build_leaves(num_vars: usize) -> Vec<Arc<EmlNode>> {
     let mut leaves = vec![Arc::new(EmlNode::One), Arc::new(EmlNode::Zero)];
     for i in 0..num_vars {
