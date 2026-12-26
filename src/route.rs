@@ -226,7 +226,7 @@ impl RoutePlan {
     pub fn costs(&self)->(usize,usize){(self.original.cost(),self.selected.cost())}
 }
 
-fn log_magnitude(z: Complex64)->Result<f64,RouteError>{
+pub(crate) fn log_magnitude(z: Complex64)->Result<f64,RouteError>{
     if !z.re.is_finite() || !z.im.is_finite(){return Err(RouteError::NonFinite)}
     let (a,b)=(z.re.abs(),z.im.abs());
     let scale=a.max(b);

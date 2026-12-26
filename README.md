@@ -102,6 +102,21 @@ The exact Gaussian-integer branch check returns no shortcut when its
 arithmetic cannot be established. Operation counts are model costs, not
 benchmarks or proofs of global optimality.
 
+### Backward observation through layers
+
+```sh
+cargo run -- --route real 'E*(E*(x0,1),E*(0,1))' x0=0.25 --layers
+```
+
+With `--layers`, Re is propagated from the output toward earlier gates.
+The exponential keeps both coordinates unless its input is established to
+be real from the current input and subtree. An output that only needs the
+real part of a logarithm uses its magnitude and skips the right reflection.
+Full or angle-sensitive paths retain the complex result and its branch.
+Strict refusals (including zero logarithms and overflows) are preserved.
+The CLI reports the selected layer counts; they are not timings.
+Without `--layers`, the existing modes behave as before.
+
 ### Experimental: Quadruplay's proposed third arm
 
 **Quadruplay proposed** the ternary extension

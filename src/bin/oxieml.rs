@@ -1203,6 +1203,7 @@ fn usage_text() -> &'static str {
         "  --quad-route x y z         Experimental Quadruplay third arm (re,im inputs)\n",
         "  --route <full|real|imag|norm2> <expr> [x0=re,im]  Strict MIXTE routing\n",
         "  --reference                Disable rewrites for --route (same strict semantics)\n",
+        "  --layers                   Propagate Re requirements through strict EML layers\n",
         "  --gen  <name>, -g <name>    Generate EML tree for a named function/constant\n",
         "  --lower <expr>              Lower & simplify an EML expression\n",
         "  --grad <idx>,  -d <idx>     Compute symbolic partial derivative w.r.t. variable <idx>\n",

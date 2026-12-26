@@ -1,6 +1,6 @@
 use super::{OutputFormat, write_output};
 use num_complex::Complex64;
-use oxieml::{Observation, RoutePlan, parser::parse};
+use oxieml::{Observation, RoutePlan, layers::LayerPlan, parser::parse};
 use std::path::PathBuf;
 
 pub fn run(args: &[String], format: &OutputFormat, out: &Option<PathBuf>) -> Result<(), String> {
@@ -16,10 +16,12 @@ pub fn run(args: &[String], format: &OutputFormat, out: &Option<PathBuf>) -> Res
     let tree = parse_bounded(expression)?;
     let mut bindings = vec![None; tree.num_vars()];
     let mut reference = false;
+    let mut layered = false;
     let mut it = rest.iter();
     while let Some(arg) = it.next() {
         match arg.as_str() {
             "--reference" => reference = true,
+            "--layers" => layered = true,
             "--format" | "--output" => { it.next(); }
             _ => {
                 let (name, value) = arg.split_once('=').ok_or_else(|| format!("unknown --route argument: {arg}"))?;
@@ -39,13 +41,22 @@ pub fn run(args: &[String], format: &OutputFormat, out: &Option<PathBuf>) -> Res
         }
     }
     let values: Vec<_> = bindings.into_iter().map(|x| x.unwrap_or_default()).collect();
-    let plan = RoutePlan::from_tree_mixed_strict(&tree, observation).map_err(|e| format!("{e:?}"))?;
-    let result = if reference { plan.evaluate_reference(&values) } else { plan.evaluate(&values) }
-        .map_err(|e| format!("{e:?}"))?;
-    let (original, selected) = plan.costs();
+    if layered && reference { return Err("--layers and --reference are separate modes".into()); }
+    let (result, details) = if layered {
+        let plan = LayerPlan::from_tree(&tree).map_err(|e| format!("{e:?}"))?;
+        let (value, trace) = plan.evaluate(&values, observation).map_err(|e| format!("{e:?}"))?;
+        (value, format!("Full gates: {}; Re-only gates: {}; scalar exp: {}; magnitude-only log: {}; mirrors skipped: {}\n",
+            trace.full_gates, trace.real_gates, trace.scalar_exp, trace.magnitude_only_log, trace.skipped_mirrors))
+    } else {
+        let plan = RoutePlan::from_tree_mixed_strict(&tree, observation).map_err(|e| format!("{e:?}"))?;
+        let result = if reference { plan.evaluate_reference(&values) } else { plan.evaluate(&values) }
+            .map_err(|e| format!("{e:?}"))?;
+        let (original, selected) = plan.costs();
+        (result, format!("Unit operations: {}\n", if reference { original } else { selected }))
+    };
     let content = match format {
-        OutputFormat::Json => format!("{{\"version\":1,\"re\":{},\"im\":{}}}\n",result.re,result.im),
-        _ => format!("Result: {} {:+}i\nUnit operations: {}\n",result.re,result.im,if reference { original } else { selected }),
+        OutputFormat::Json => format!("{{\"version\":1,\"re\":{},\"im\":{}}}\n", result.re, result.im),
+        _ => format!("Result: {} {:+}i\n{details}", result.re, result.im),
     };
     write_output(&content, out).map_err(|e| e.to_string())
 }
