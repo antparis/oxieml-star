@@ -139,6 +139,50 @@ cargo run -- --quad-route 0 0,1 3,2 --then 'E(x0,1)' --match-imag 0 0
 The optional comparison takes a target and an absolute tolerance. The CLI
 distinguishes a match, a fully evaluated miss, and a pruned mismatch.
 
+### Experimental search pilot and crash recovery
+
+The opt-in Rust pilot searches a **finite catalog of constant-valued
+recipes**. It starts with leaves and increases the modeled cost only if
+no candidate matches. It can try EML (cost 3), EML★ (4), and Quadruplay's
+third arm (7), with at most one nested gate. These are counts of the
+listed primitive operations, not wall-clock prices. This pilot does not
+synthesize unrestricted functions or change the strict evaluators.
+
+```sh
+cargo build --features pilot
+target/debug/oxieml --pilot runs/example --target -5,0 --max-arms 3 --max-cost 7
+target/debug/oxieml --pilot-status runs/example --pretty
+target/debug/oxieml --pilot-status runs/example
+target/debug/oxieml --pilot-resume runs/example
+```
+
+Use a new directory for each run. Optional: repeat `--leaf re,im` to replace
+the default catalog (up to 8 finite values); set `--tol`, `--max-cost` (up
+to 11), `--max-attempts` and `--batch`. A checkpoint stores cumulative
+counts, the phase decision, the best checked candidate and its cost,
+and what remains. Its percentage is relative to the configured attempt
+limit; a verified numerical match may stop well below 100%. A match
+means evaluation within the chosen tolerance, not a proof of an identity
+or of a global minimum. Logs can be compared by reading successive
+`lot-*.json` files. `partial` means the saved search is not complete;
+the separate `writer_active` field reports the local lock state when supported.
+
+Pass `--replica /path/to/independent-mounted-storage/run` at startup and
+when resuming a local run to copy checkpoints to an authorized second
+location. The pilot has no network or publication code. A second
+directory on the same disk is **not** protection from loss of the machine.
+Run `--pilot-status` or `--pilot-resume` on a surviving replica with the
+matching engine and platform. If a replica is attached later, only the
+latest checkpoint is synchronized initially. The recovery test exercises
+a killed process and a separate local directory, not actual power or disk loss.
+
+Each completed lot is written and flushed before atomic rename; Unix
+also synchronizes the directory. Earlier lots are immutable. Changes to
+the saved payload are detectable using its SHA-256 checksum (not a
+signature). A damaged latest checkpoint is refused; another intact copy
+can be inspected separately. A stopped process may need to recompute
+its in-flight lot. Never edit a live run directory.
+
 ### Reference
 
 Monnerot, A. (2026). *eml★: Minimal Anti-Holomorphic Extension of the EML Sheffer Operator*.

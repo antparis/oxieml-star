@@ -18,6 +18,9 @@ use std::io::Read;
 
 #[path = "oxieml/strict_route.rs"]
 mod strict_route;
+#[cfg(feature = "pilot")]
+#[path = "oxieml/pilot.rs"]
+mod pilot;
 #[path = "oxieml/quad_route.rs"]
 mod quad_route;
 
@@ -128,6 +131,20 @@ fn main() {
     // --version / -V
     if args.iter().any(|a| a == "--version" || a == "-V") {
         println!("oxieml {}", env!("CARGO_PKG_VERSION"));
+        return;
+    }
+
+    if args.get(1).is_some_and(|x| matches!(x.as_str(), "--pilot" | "--pilot-resume" | "--pilot-status")) {
+        #[cfg(feature = "pilot")]
+        if let Err(e) = pilot::run(&args[1..]) {
+            eprintln!("Pilot: {e}");
+            std::process::exit(1);
+        }
+        #[cfg(not(feature = "pilot"))]
+        {
+            eprintln!("Pilot requires building with --features pilot");
+            std::process::exit(1);
+        }
         return;
     }
 
@@ -1204,6 +1221,8 @@ fn usage_text() -> &'static str {
         "  --route <full|real|imag|norm2> <expr> [x0=re,im]  Strict MIXTE routing\n",
         "  --reference                Disable rewrites for --route (same strict semantics)\n",
         "  --layers                   Propagate Re requirements through strict EML layers\n",
+        "  --pilot <dir> --target re,im  Bounded resumable search (requires 'pilot' feature)\n",
+        "  --pilot-status <dir> [--pretty]; --pilot-resume <dir> [--replica <dir>]\n",
         "  --gen  <name>, -g <name>    Generate EML tree for a named function/constant\n",
         "  --lower <expr>              Lower & simplify an EML expression\n",
         "  --grad <idx>,  -d <idx>     Compute symbolic partial derivative w.r.t. variable <idx>\n",
