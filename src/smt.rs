@@ -192,11 +192,13 @@ impl IntervalDomain {
 fn eval_interval(node: &EmlNode, vars: &[Interval]) -> Interval {
     match node {
         EmlNode::One => Interval::new(1.0, 1.0),
+        EmlNode::Zero => Interval::new(0.0, 0.0),
         EmlNode::Var(i) => vars
             .get(*i)
             .copied()
             .unwrap_or_else(|| Interval::new(-10.0, 10.0)),
-        EmlNode::Eml { left, right } => {
+        // This solver works over the reals, where conj is the identity: eml* = eml.
+        EmlNode::Eml { left, right } | EmlNode::EmlStar { left, right } => {
             let l = eval_interval(left, vars);
             let r = eval_interval(right, vars);
             if l.is_empty() || r.is_empty() {
@@ -681,7 +683,8 @@ fn encode_tree(
             let term = *var_terms.get(*i)?;
             Some((term, iv))
         }
-        EmlNode::Eml { left, right } => {
+        // Real arithmetic: conj is the identity, so eml* = eml.
+        EmlNode::Eml { left, right } | EmlNode::EmlStar { left, right } => {
             let (l_term, l_iv) =
                 encode_tree(left, var_terms, domain, samples, counter, tm, solver)?;
             let (r_term, r_iv) =

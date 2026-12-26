@@ -109,6 +109,8 @@ pub fn to_tlexpr(op: &LoweredOp) -> TLExpr {
         LoweredOp::Sin(a) => TLExpr::sin(to_tlexpr(a)),
         LoweredOp::Cos(a) => TLExpr::cos(to_tlexpr(a)),
         LoweredOp::Neg(a) => TLExpr::sub(TLExpr::Constant(0.0), to_tlexpr(a)),
+        // TLExpr is real-valued: conj is the identity there.
+        LoweredOp::Conj(a) => to_tlexpr(a),
         // Tan has a native TLExpr variant
         LoweredOp::Tan(a) => TLExpr::tan(to_tlexpr(a)),
         // Sinh: expand as (exp(x) - exp(-x)) / 2

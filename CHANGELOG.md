@@ -5,6 +5,24 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- Lowering: `Conj` was handled as a negation in evaluation, printing, code
+  generation, gradients, intervals, simplification and equation solving. On the
+  reals it is now the identity, so a lowered `eml★` tree agrees with its tree.
+- `simplify` no longer turns `eml★` into `eml`, nor the leaf `0` into `1`.
+- `ParameterizedEmlTree` evaluates and rebuilds `eml★` and `0`; gradients through
+  `eml★` use the conjugate adjoint.
+- Printed formulas keep the fitted parameter in `eml(x, p)`.
+- Compact strings read `0` and write `E*(..)` for `eml★`.
+- Unit checking accepts `Conj`; features `smt` and `tensorlogic` compile again.
+- `verify_exact.py` and `translate_formula.py` conjugate complex constants.
+- `judge_v2.py` no longer mistakes an aliased high mode for a negative one and
+  answers INDETERMINATE when it cannot measure the harmonics.
+- README: working import path, measured tree depths.
+
 ## [0.1.1] - 2026-05-03
 
 ### Added

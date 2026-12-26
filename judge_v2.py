@@ -202,7 +202,29 @@ def _cg_wind(e, R, n=40000):
     ph=_np_cg.unwrap(_np_cg.angle(v)); raw=(ph[-1]-ph[0])/(2*_np_cg.pi); near=round(raw)
     return int(near) if abs(raw-near)<0.05 else None
 
+def _exact_modes(expr):
+    """Angular modes p-q of a finite sum of c*z^p*zbar^q (integers p, q), else None."""
+    modes = set()
+    for term in sp.Add.make_args(sp.expand(expr)):
+        powers = term.as_powers_dict()
+        p, q = powers.pop(z, sp.Integer(0)), powers.pop(zbar, sp.Integer(0))
+        if not (p.is_Integer and q.is_Integer) or any(b.has(z, zbar) or e.has(z, zbar) for b, e in powers.items()):
+            return None
+        modes.add(int(p - q))
+    return modes
+
+
 def _neg_harmonic(expr, radii, ntheta=256, tol=1e-8):
+    """Exact for Laurent polynomials. Otherwise the FFT probe is repeated on finer grids,
+    since a high positive mode folds onto a negative one; None if the grids disagree."""
+    modes = _exact_modes(expr)
+    if modes is not None:
+        return min(modes) < 0
+    seen = {_neg_harmonic_fft(expr, radii, n, tol) for n in (ntheta, 4 * ntheta, 16 * ntheta)}
+    return seen.pop() if len(seen) == 1 else None
+
+
+def _neg_harmonic_fft(expr, radii, ntheta=256, tol=1e-8):
     """True iff the field has some NEGATIVE angular harmonic c_m (m<0) at some sampled
     radius -- i.e. the anti needle TURNS. Module-dressed holomorphic decoys (all m>=0)
     return False. Numeric probe: lambdify + FFT on circles; radii from the adaptive grid.
@@ -211,7 +233,7 @@ def _neg_harmonic(expr, radii, ntheta=256, tol=1e-8):
     try:
         f = sp.lambdify((z, zbar), expr, "numpy")
     except Exception:
-        return True   # cannot probe -> do not block (fail-open, judge stays conservative)
+        return None   # cannot probe -> undecided
     th = _np.linspace(0, 2 * _np.pi, ntheta, endpoint=False)
     probed = False
     for R in radii:
@@ -230,7 +252,7 @@ def _neg_harmonic(expr, radii, ntheta=256, tol=1e-8):
         scale = _np.max(_np.abs(c)) + 1e-300
         if _np.max(mneg) / scale > tol:
             return True
-    return True if not probed else False
+    return None if not probed else False
 
 
 def certify_genuine(expr, radii=None):
@@ -248,7 +270,11 @@ def certify_genuine(expr, radii=None):
     if len(m)<2 or len(m)/max(1,len(grid))<0.3:
         return "INDETERMINATE:winding-unmeasurable(zeros on contour)", detail
     if len(set(m))<=1: return "WALL:winding-constant(no scale inversion)", detail
-    if not _neg_harmonic(expr, list(grid)):
+    neg = _neg_harmonic(expr, list(grid))
+    if neg is None:
+        detail["neg_harmonic"] = None
+        return "INDETERMINATE:harmonics-unmeasurable", detail
+    if not neg:
         detail["neg_harmonic"] = False
         return "WALL:no-anti-needle(non-negative harmonics)", detail
     detail["neg_harmonic"] = True
@@ -272,7 +298,9 @@ def _battery_certify_genuine():
     print("="*78); print("ALL OK" if allok else "SOME FAILED"); return allok
 
 if __name__=="__main__":
-    print("\n[certify_genuine v2 battery]"); _battery_certify_genuine()
+    print("\n[certify_genuine v2 battery]")
+    if not _battery_certify_genuine():
+        raise SystemExit(1)
 
 
 # ---------------------------------------------------------------------------

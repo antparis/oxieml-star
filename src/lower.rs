@@ -494,7 +494,9 @@ impl LoweredOp {
                 b.collect_ops(ops);
                 ops.push(OxiOp::Pow);
             }
-            Self::Neg(a) | Self::Conj(a) => {
+            // Real-valued stack machine: conj is the identity, not a sign change.
+            Self::Conj(a) => a.collect_ops(ops),
+            Self::Neg(a) => {
                 a.collect_ops(ops);
                 ops.push(OxiOp::Neg);
             }
@@ -740,7 +742,11 @@ impl LoweredOp {
                 b.structural_hash(state);
                 10u8.hash(state);
             }
-            Self::Neg(a) | Self::Conj(a) => {
+            Self::Conj(a) => {
+                a.structural_hash(state);
+                200u8.hash(state);
+            }
+            Self::Neg(a) => {
                 a.structural_hash(state);
                 11u8.hash(state);
             }
@@ -870,7 +876,8 @@ impl LoweredOp {
                     let e = render(exp, true);
                     format!("{b}^{{{e}}}")
                 }
-                LoweredOp::Neg(a) | LoweredOp::Conj(a) => {
+                LoweredOp::Conj(a) => format!(r"\overline{{{}}}", render(a, true)),
+                LoweredOp::Neg(a) => {
                     let inner = render(a, false);
                     format!("-{inner}")
                 }
@@ -924,7 +931,8 @@ impl LoweredOp {
             Self::Sin(a) => a.eval(vars).sin(),
             Self::Cos(a) => a.eval(vars).cos(),
             Self::Pow(a, b) => a.eval(vars).powf(b.eval(vars)),
-            Self::Neg(a) | Self::Conj(a) => -a.eval(vars),
+            Self::Neg(a) => -a.eval(vars),
+            Self::Conj(a) => a.eval(vars),
             Self::Tan(a) => a.eval(vars).tan(),
             Self::Sinh(a) => a.eval(vars).sinh(),
             Self::Cosh(a) => a.eval(vars).cosh(),
@@ -964,7 +972,8 @@ impl fmt::Display for LoweredOp {
             Self::Sin(a) => write!(f, "sin({a})"),
             Self::Cos(a) => write!(f, "cos({a})"),
             Self::Pow(a, b) => write!(f, "({a})^({b})"),
-            Self::Neg(a) | Self::Conj(a) => write!(f, "-{a}"),
+            Self::Neg(a) => write!(f, "-{a}"),
+            Self::Conj(a) => write!(f, "conj({a})"),
             Self::Tan(a) => write!(f, "tan({a})"),
             Self::Sinh(a) => write!(f, "sinh({a})"),
             Self::Cosh(a) => write!(f, "cosh({a})"),

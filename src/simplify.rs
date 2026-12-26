@@ -25,8 +25,10 @@ pub fn simplify(tree: &EmlTree) -> EmlTree {
 #[derive(Clone, Hash, PartialEq, Eq)]
 enum EmlNodeKey {
     One,
+    Zero,
     Var(usize),
     Eml(EmlNodeKey2, EmlNodeKey2),
+    EmlStar(EmlNodeKey2, EmlNodeKey2),
 }
 
 /// Boxed key variant to avoid infinite-size enum.
@@ -36,9 +38,13 @@ struct EmlNodeKey2(Box<EmlNodeKey>);
 fn make_key(node: &EmlNode) -> EmlNodeKey {
     match node {
         EmlNode::One => EmlNodeKey::One,
-        EmlNode::Zero => EmlNodeKey::One,
+        EmlNode::Zero => EmlNodeKey::Zero,
         EmlNode::Var(i) => EmlNodeKey::Var(*i),
-        EmlNode::Eml { left, right } | EmlNode::EmlStar { left, right } => EmlNodeKey::Eml(
+        EmlNode::Eml { left, right } => EmlNodeKey::Eml(
+            EmlNodeKey2(Box::new(make_key(left))),
+            EmlNodeKey2(Box::new(make_key(right))),
+        ),
+        EmlNode::EmlStar { left, right } => EmlNodeKey::EmlStar(
             EmlNodeKey2(Box::new(make_key(left))),
             EmlNodeKey2(Box::new(make_key(right))),
         ),
@@ -56,12 +62,14 @@ fn simplify_node(node: &EmlNode, cache: &mut HashMap<EmlNodeKey, Arc<EmlNode>>) 
         EmlNode::Eml { left, right } | EmlNode::EmlStar { left, right } => {
             let left_s = simplify_node(left, cache);
             let right_s = simplify_node(right, cache);
+            let star = matches!(node, EmlNode::EmlStar { .. });
 
             // Rule: ln(exp(x)) = x
             // Pattern: eml(1, eml(eml(1, eml(x, 1)), 1)) where x is the inner argument.
             // This is the ln construction applied to exp(x) = eml(x, 1).
             // Structurally: outer left=1, outer right=eml(mid_l, 1) where mid_l=eml(1, eml(x, 1)).
-            if matches!(left_s.as_ref(), EmlNode::One) {
+            // Not for an outer eml★, which would give conj(x).
+            if !star && matches!(left_s.as_ref(), EmlNode::One) {
                 if let Some(inner) = match_ln_of_exp(&right_s) {
                     let inner_simplified = simplify_node(&inner, cache);
                     cache.insert(key, Arc::clone(&inner_simplified));
@@ -90,9 +98,16 @@ fn simplify_node(node: &EmlNode, cache: &mut HashMap<EmlNodeKey, Arc<EmlNode>>) 
                 }
             }
 
-            Arc::new(EmlNode::Eml {
-                left: left_s,
-                right: right_s,
+            Arc::new(if star {
+                EmlNode::EmlStar {
+                    left: left_s,
+                    right: right_s,
+                }
+            } else {
+                EmlNode::Eml {
+                    left: left_s,
+                    right: right_s,
+                }
             })
         }
     };
@@ -188,7 +203,7 @@ pub fn count_shared_subtrees(tree: &EmlTree) -> (usize, usize) {
 }
 
 fn collect_arcs(node: &EmlNode, out: &mut Vec<Arc<EmlNode>>) {
-    if let EmlNode::Eml { left, right } = node {
+    if let EmlNode::Eml { left, right } | EmlNode::EmlStar { left, right } = node {
         out.push(Arc::clone(left));
         out.push(Arc::clone(right));
         collect_arcs(left, out);
